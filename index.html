@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>كتالوج الأسعار السريع</title>
+  <style>
+    * { box-sizing: border-box; font-family: Tahoma, Arial, sans-serif; }
+    body { margin: 0; background: #12151c; color: #f1f5f9; padding: 14px; }
+    h1 { margin: 0 0 12px; font-size: 20px; color: #38bdf8; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    input, select, button {
+      padding: 9px 12px; border-radius: 8px; border: 1px solid #334155;
+      background: #1e293b; color: #f8fafc; font-size: 14px;
+    }
+    input { flex: 1; min-width: 180px; }
+    button { cursor: pointer; background: #0284c7; border: none; font-weight: bold; }
+    button:hover { background: #0369a1; }
+    button.secondary { background: #334155; }
+    button.secondary:hover { background: #475569; }
+    button.success { background: #15803d; }
+    button.success:hover { background: #166534; }
+    .table-wrap { overflow-x: auto; background: #1e293b; border-radius: 10px; border: 1px solid #334155; }
+    table { width: 100%; border-collapse: collapse; min-width: 680px; }
+    th, td { padding: 10px; border-bottom: 1px solid #334155; text-align: right; vertical-align: middle; }
+    th { background: #0f172a; color: #94a3b8; font-size: 13px; }
+    .thumb { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; cursor: pointer; border: 1px solid #475569; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 12px; background: #0f172a; color: #7dd3fc; font-size: 12px; }
+    .price-normal { color: #f8fafc; font-weight: bold; }
+    .price-max { color: #fbbf24; font-size: 13px; }
+    .price-min { color: #4ade80; font-size: 13px; }
+    .panel { display: none; background: #1e293b; border: 1px solid #475569; border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+    .panel.open { display: block; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 10px; }
+    .modal {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85);
+      align-items: center; justify-content: center; z-index: 99; padding: 16px;
+    }
+    .modal.open { display: flex; }
+    .modal img { max-width: 95vw; max-height: 85vh; border-radius: 10px; border: 2px solid #38bdf8; }
+  </style>
+</head>
+<body>
+  <h1>كتالوج الأسعار السريع</h1>
+
+  <div class="toolbar">
+    <input type="text" id="searchInput" placeholder="ابحث باسم الصنف أو المكان..." />
+    <select id="categoryFilter">
+      <option value="">كل التصنيفات</option>
+    </select>
+    <button id="toggleFormBtn">+ إضافة / تعديل صنف</button>
+    <button id="downloadJsonBtn" class="success">تحميل items.json</button>
+  </div>
+
+  <div class="panel" id="formPanel">
+    <h3 id="formTitle" style="margin:0 0 10px;font-size:16px;">إضافة صنف جديد</h3>
+    <input type="hidden" id="editId" />
+    <div class="grid">
+      <input type="text" id="itemName" placeholder="اسم الصنف *" />
+      <input type="text" id="itemCategory" placeholder="التصنيف *" />
+      <input type="number" id="itemPrice" placeholder="السعر العادي *" />
+      <input type="number" id="itemMaxPrice" placeholder="أقصى سعر" />
+      <input type="number" id="itemMinPrice" placeholder="أقل سعر (الحد الأدنى)" />
+      <input type="text" id="itemLocation" placeholder="مكان الصنف (مثال: المخزن - رف 1)" />
+      <input type="text" id="itemImage" placeholder="مسار الصورة (مثال: images/item1.jpg)" />
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button id="saveItemBtn">حفظ في القائمة</button>
+      <button id="cancelEditBtn" class="secondary">إلغاء / تفريغ</button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>الصورة</th>
+          <th>الصنف</th>
+          <th>التصنيف</th>
+          <th>السعر</th>
+          <th>المكان</th>
+          <th>إجراء</th>
+        </tr>
+      </thead>
+      <tbody id="itemsBody"></tbody>
+    </table>
+  </div>
+
+  <div class="modal" id="imgModal" onclick="this.classList.remove('open')">
+    <img id="modalImg" src="" alt="معاينة الصورة" />
+  </div>
+
+  <script>
+    let items = [];
+
+    async function loadItems() {
+      try {
+        const res = await fetch('items.json?v=' + Date.now());
+        items = await res.json();
+      } catch (e) {
+        items = [];
+      }
+      populateCategories();
+      renderTable();
+    }
+
+    function populateCategories() {
+      const select = document.getElementById('categoryFilter');
+      const current = select.value;
+      const cats = [...new Set(items.map(i => i.category).filter(Boolean))];
+      select.innerHTML = '<option value="">كل التصنيفات</option>' +
+        cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+      select.value = current;
+    }
+
+    function renderTable() {
+      const q = document.getElementById('searchInput').value.trim().toLowerCase();
+      const cat = document.getElementById('categoryFilter').value;
+      const tbody = document.getElementById('itemsBody');
+
+      const filtered = items.filter(item => {
+        const matchesCat = !cat || item.category === cat;
+        const matchesQ = !q ||
+          (item.name || '').toLowerCase().includes(q) ||
+          (item.location || '').toLowerCase().includes(q) ||
+          (item.category || '').toLowerCase().includes(q);
+        return matchesCat && matchesQ;
+      });
+
+      if (!filtered.length) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#94a3b8;">لا توجد أصناف مطابقة</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(item => `
+        <tr>
+          <td>
+            <img class="thumb" src="${escapeHtml(item.image || '')}" alt=""
+                 onclick="openModal('${escapeJs(item.image || '')}')"
+                 onerror="this.style.opacity='0.25'" />
+          </td>
+          <td><strong>${escapeHtml(item.name || '')}</strong></td>
+          <td><span class="badge">${escapeHtml(item.category || '')}</span></td>
+          <td>
+            <div class="price-normal">عادي: ${item.price ?? '-'}</div>
+            <div class="price-max">أقصى: ${item.maxPrice ?? '-'}</div>
+            <div class="price-min">أدنى: ${item.minPrice ?? '-'}</div>
+          </td>
+          <td>${escapeHtml(item.location || '')}</td>
+          <td>
+            <button class="secondary" onclick="startEdit(${item.id})">تعديل</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function openModal(src) {
+      if (!src) return;
+      document.getElementById('modalImg').src = src;
+      document.getElementById('imgModal').classList.add('open');
+    }
+
+    function startEdit(id) {
+      const item = items.find(x => x.id === id);
+      if (!item) return;
+      document.getElementById('formPanel').classList.add('open');
+      document.getElementById('formTitle').textContent = 'تعديل صنف';
+      document.getElementById('editId').value = item.id;
+      document.getElementById('itemName').value = item.name || '';
+      document.getElementById('itemCategory').value = item.category || '';
+      document.getElementById('itemPrice').value = item.price ?? '';
+      document.getElementById('itemMaxPrice').value = item.maxPrice ?? '';
+      document.getElementById('itemMinPrice').value = item.minPrice ?? '';
+      document.getElementById('itemLocation').value = item.location || '';
+      document.getElementById('itemImage').value = item.image || '';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function resetForm() {
+      document.getElementById('formTitle').textContent = 'إضافة صنف جديد';
+      document.getElementById('editId').value = '';
+      ['itemName','itemCategory','itemPrice','itemMaxPrice','itemMinPrice','itemLocation','itemImage']
+        .forEach(id => document.getElementById(id).value = '');
+    }
+
+    document.getElementById('toggleFormBtn').addEventListener('click', () => {
+      resetForm();
+      document.getElementById('formPanel').classList.toggle('open');
+    });
+
+    document.getElementById('cancelEditBtn').addEventListener('click', () => {
+      resetForm();
+      document.getElementById('formPanel').classList.remove('open');
+    });
+
+    document.getElementById('saveItemBtn').addEventListener('click', () => {
+      const name = document.getElementById('itemName').value.trim();
+      const category = document.getElementById('itemCategory').value.trim();
+      const price = Number(document.getElementById('itemPrice').value);
+      if (!name || !category || Number.isNaN(price)) {
+        alert('برجاء إدخال اسم الصنف والتصنيف والسعر العادي');
+        return;
+      }
+      const maxVal = document.getElementById('itemMaxPrice').value;
+      const minVal = document.getElementById('itemMinPrice').value;
+      const payload = {
+        name,
+        category,
+        price,
+        maxPrice: maxVal === '' ? price : Number(maxVal),
+        minPrice: minVal === '' ? price : Number(minVal),
+        location: document.getElementById('itemLocation').value.trim(),
+        image: document.getElementById('itemImage').value.trim()
+      };
+
+      const editId = Number(document.getElementById('editId').value);
+      if (editId) {
+        items = items.map(x => x.id === editId ? { ...x, ...payload } : x);
+      } else {
+        const nextId = items.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
+        items.push({ id: nextId, ...payload });
+      }
+
+      populateCategories();
+      renderTable();
+      resetForm();
+      document.getElementById('formPanel').classList.remove('open');
+    });
+
+    document.getElementById('downloadJsonBtn').addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(items, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'items.json';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById('searchInput').addEventListener('input', renderTable);
+    document.getElementById('categoryFilter').addEventListener('change', renderTable);
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({
+        '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+      }[c]));
+    }
+    function escapeJs(s) {
+      return String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    }
+
+    loadItems();
+  </script>
+</body>
+</html>

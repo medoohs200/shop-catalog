@@ -1,0 +1,22 @@
+[
+  {
+    "id": 1,
+    "name": "ريموت شاشة سامسونج سمارت",
+    "category": "ريموتات",
+    "price": 120,
+    "maxPrice": 150,
+    "minPrice": 100,
+    "location": "المخزن - رف 2 - كرتونة ريموتات",
+    "image": "images/remote-samsung.jpg"
+  },
+  {
+    "id": 2,
+    "name": "باور سبلاي 12V 3A",
+    "category": "محولات وباور",
+    "price": 180,
+    "maxPrice": 210,
+    "minPrice": 155,
+    "location": "الدكان - درج المحولات",
+    "image": "images/psu-12v-3a.jpg"
+  }
+]
